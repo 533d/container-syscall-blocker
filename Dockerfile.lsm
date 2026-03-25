@@ -1,0 +1,54 @@
+# Dockerfile for eBPF LSM Security Prototype
+# This uses LSM hooks for guaranteed syscall blocking
+
+# Stage 1: Build environment
+FROM golang:1.21-bookworm AS builder
+
+# Install build dependencies
+RUN apt-get update && apt-get install -y \
+    clang \
+    llvm \
+    libbpf-dev \
+    linux-headers-generic \
+    bpftool \
+    libelf-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install bpf2go
+RUN go install github.com/cilium/ebpf/cmd/bpf2go@latest
+
+WORKDIR /build
+
+# Copy source files
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+# Generate eBPF code for LSM version
+RUN bpf2go -cc clang -target bpf lsm \
+    ./bpf/lsm_security.c \
+    -- -O2 -g -Wall -I./bpf
+
+# Build the Go binary for LSM version
+RUN go build -o bin/ebpf-security-lsm ./cmd/main_lsm.go
+
+# Stage 2: Runtime environment
+FROM debian:bookworm-slim
+
+# Install runtime dependencies
+RUN apt-get update && apt-get install -y \
+    ca-certificates \
+    iproute2 \
+    bpftool \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy the built binary
+COPY --from=builder /build/bin/ebpf-security-lsm /usr/local/bin/
+
+# Create directory for eBPF programs
+RUN mkdir -p /opt/ebpf-security
+
+# Default command shows help
+ENTRYPOINT ["/usr/local/bin/ebpf-security-lsm"]
+CMD ["-h"]

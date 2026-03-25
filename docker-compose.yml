@@ -1,0 +1,31 @@
+version: '3.8'
+
+services:
+  ebpf-security:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    privileged: true
+    pid: host
+    network_mode: host
+    volumes:
+      - /sys/kernel/debug:/sys/kernel/debug:ro
+      - /sys/fs/cgroup:/sys/fs/cgroup:ro
+      - /proc:/proc:ro
+    cap_add:
+      - SYS_ADMIN
+      - SYS_RESOURCE
+      - NET_ADMIN
+      - BPF
+      - PERFMON
+    command: ["-container", "test-container", "-syscalls", "1,2,3"]
+    
+  test-target:
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    container_name: test-container
+    privileged: true
+    volumes:
+      - ./test:/test
+    command: /test/test_syscall_block
